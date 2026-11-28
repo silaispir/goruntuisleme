@@ -1,5 +1,8 @@
 # Görüntü İşleme — El Hareketleriyle Katedral
 
+🔗 **Canlı demo:** https://goruntuisleme-five.vercel.app
+(kamerasız demo modu: https://goruntuisleme-five.vercel.app/?demo)
+
 Web kamerasından el takibi (MediaPipe Hand Landmarker) yapıp, el hareketleriyle 3D bir gotik katedralin (Three.js) ışıklarını kontrol eden tarayıcı uygulaması.
 
 | Hareket | Etki |
