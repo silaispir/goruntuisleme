@@ -19,7 +19,7 @@ const cathedral = createCathedral($('scene'));
 // Smoothed state that drives the scene
 const state = {
   warm: 0.3, mood: 0, neon: 0, glass: 0, hue: 0.88, parallax: 0,
-  sparks: 0, laser: 0, disco: 0, aimX: 0, aimY: 0, burst: 0,
+  sparks: 0, orb: 0, disco: 0, heart: 0, aimX: 0, aimY: 0, burst: 0,
 };
 const target = { ...state };
 
@@ -28,6 +28,7 @@ let mode = 'idle'; // idle | camera | demo
 let lastVideoTime = -1;
 let hands = [];
 let kinds = [];
+let heartInfo = null; // two-hand heart on the webcam panel
 
 // ---------- Gesture recognition ----------
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, (a.z - b.z) * 0.5);
@@ -67,6 +68,19 @@ let lastShock = 0;
 // wrist history for "wave" detection
 const prevWrist = [];
 
+function detectHeart(list) {
+  if (list.length !== 2) return null;
+  const [a, b] = list;
+  const palm = (dist(a[0], a[9]) + dist(b[0], b[9])) / 2;
+  const indexTouch = dist(a[8], b[8]) < palm * 0.7;
+  const thumbTouch = dist(a[4], b[4]) < palm * 0.7;
+  const indexAbove = a[8].y < a[4].y && b[8].y < b[4].y;
+  if (!(indexTouch && thumbTouch && indexAbove)) return null;
+  const top = { x: (a[8].x + b[8].x) / 2, y: (a[8].y + b[8].y) / 2 };
+  const bottom = { x: (a[4].x + b[4].x) / 2, y: (a[4].y + b[4].y) / 2 };
+  return { top, bottom };
+}
+
 function targetsFromHands(list, now) {
   const g = list.map(classify);
   kinds = g.map((x) => x.kind);
@@ -98,10 +112,20 @@ function targetsFromHands(list, now) {
     }
   }
 
-  // ✌️ sparks, ☝️ laser (aimed by the fingertip), 🤘 disco
-  target.sparks = has('V') ? 1 : 0;
+  // 🫶 two-hand heart: index tips touch on top, thumb tips touch at the bottom
+  heartInfo = detectHeart(list);
+  target.heart = heartInfo ? 1 : 0;
+
+  // ✌️ sparks, ☝️ light orb (follows the fingertip), 🤘 disco
+  target.sparks = has('V') ? 1 : heartInfo ? 0.15 : 0;
   target.disco = has('rock') ? 1 : 0;
-  target.laser = has('point') ? 1 : 0;
+  target.orb = has('point') ? 1 : 0;
+  if (heartInfo) {
+    target.warm = 0.3;
+    target.mood = 1;
+    target.neon = 0.2;
+    target.glass = 0;
+  }
   if (has('point')) {
     const tip = handOf('point')[8];
     target.aimX = clamp((0.5 - tip.x) * 2.2, -1.2, 1.2); // mirrored
@@ -134,7 +158,9 @@ function targetsFromHands(list, now) {
   prevWrist.length = list.length;
 
   // two hands: spread controls color (pink <-> violet/blue)
-  if (opens.length >= 2) {
+  if (heartInfo) {
+    target.hue = 0.95;
+  } else if (opens.length >= 2) {
     const spread = Math.abs(opens[0][0].x - opens[1][0].x);
     target.hue = lerp(0.92, 0.7, clamp((spread - 0.25) / 0.45, 0, 1));
   } else {
@@ -144,12 +170,14 @@ function targetsFromHands(list, now) {
   // parallax from mean hand x (mirrored)
   target.parallax = list.length ? 0.5 - list.reduce((s, l) => s + l[9].x, 0) / list.length : 0;
 
-  gestureTag.textContent = hasL
+  gestureTag.textContent = heartInfo
+    ? '🫶 → ENES'
+    : hasL
     ? 'L → ışıklar açık'
     : has('rock')
       ? '🤘 → disko modu'
       : has('point')
-        ? '☝️ → lazerler'
+        ? '☝️ → ışık küresi'
         : has('V')
           ? '✌️ → kıvılcımlar'
           : has('fist')
@@ -164,12 +192,12 @@ function targetsFromHands(list, now) {
 }
 
 // ---------- Demo mode (no camera) ----------
-const DEMO_LEN = 30;
+const DEMO_LEN = 38;
 let demoShockCycle = -1;
 function demoTargets(t) {
   const c = t % DEMO_LEN;
   const cycle = Math.floor(t / DEMO_LEN);
-  Object.assign(target, { sparks: 0, laser: 0, disco: 0, aimX: 0, aimY: 0 });
+  Object.assign(target, { sparks: 0, orb: 0, disco: 0, heart: 0, aimX: 0, aimY: 0 });
   if (c < 4) {
     Object.assign(target, { warm: 1, mood: 0, neon: 0, glass: 0, hue: 0.88 });
     gestureTag.textContent = 'Demo · L → ışıklar';
@@ -188,8 +216,8 @@ function demoTargets(t) {
     Object.assign(target, { neon: 0.4, glass: 0, sparks: 1, hue: 0.88 });
     gestureTag.textContent = 'Demo · ✌️ → kıvılcımlar';
   } else if (c < 21.5) {
-    Object.assign(target, { neon: 0.2, laser: 1, aimX: Math.sin(c * 1.3) * 0.9, aimY: Math.cos(c * 0.9) * 0.5 });
-    gestureTag.textContent = 'Demo · ☝️ → lazerler';
+    Object.assign(target, { neon: 0.2, orb: 1, aimX: Math.sin(c * 1.1) * 0.9, aimY: Math.sin(c * 2.2) * 0.5 });
+    gestureTag.textContent = 'Demo · ☝️ → ışık küresi';
   } else if (c < 23.5) {
     target.neon = 0.6;
     if (demoShockCycle !== cycle) {
@@ -200,8 +228,11 @@ function demoTargets(t) {
   } else if (c < 28) {
     Object.assign(target, { neon: 0.8, disco: 1 });
     gestureTag.textContent = 'Demo · 🤘 → disko modu';
+  } else if (c < 35) {
+    Object.assign(target, { warm: 0.3, mood: 1, neon: 0.3, glass: 0, heart: 1, sparks: 0.15, hue: 0.95 });
+    gestureTag.textContent = 'Demo · 🫶 → ENES';
   } else {
-    Object.assign(target, { neon: 0, glass: 0 });
+    Object.assign(target, { neon: 0, glass: 0, hue: 0.88 });
     gestureTag.textContent = 'Demo · eller indi';
   }
   target.parallax = Math.sin(t * 0.4) * 0.15;
@@ -352,22 +383,27 @@ function drawCam(now, dt) {
     }
     ovCtx.stroke();
 
-    // ☝️ laser sight from the index fingertip
+    // ☝️ glowing orb on the index fingertip with orbiting sparkles
     if (kinds[h] === 'point') {
-      const [x0, y0] = P(lm[5]);
-      const [x1, y1] = P(lm[8]);
-      const dx = x1 - x0, dy = y1 - y0;
-      const len = Math.hypot(dx, dy) || 1;
+      const [x, y] = P(lm[8]);
+      const R = r * (5 + Math.sin(now / 110));
       ovCtx.save();
       ovCtx.globalCompositeOperation = 'lighter';
-      ovCtx.strokeStyle = hsl(hue, 65, 0.9);
-      ovCtx.shadowColor = hsl(hue, 60, 1);
-      ovCtx.shadowBlur = r * 4;
-      ovCtx.lineWidth = r * 0.8;
+      const grd = ovCtx.createRadialGradient(x, y, 0, x, y, R);
+      grd.addColorStop(0, 'rgba(255,255,255,0.95)');
+      grd.addColorStop(0.3, hsl(hue, 65, 0.7));
+      grd.addColorStop(1, hsl(hue, 50, 0));
+      ovCtx.fillStyle = grd;
       ovCtx.beginPath();
-      ovCtx.moveTo(x1, y1);
-      ovCtx.lineTo(x1 + (dx / len) * overlay.width, y1 + (dy / len) * overlay.width);
-      ovCtx.stroke();
+      ovCtx.arc(x, y, R, 0, Math.PI * 2);
+      ovCtx.fill();
+      for (let i = 0; i < 6; i++) {
+        const a = now / 300 + (i / 6) * Math.PI * 2;
+        ovCtx.fillStyle = hsl(hue + 0.05 * i, 70, 0.9);
+        ovCtx.beginPath();
+        ovCtx.arc(x + Math.cos(a) * R * 1.3, y + Math.sin(a) * R * 1.3, r * 0.6, 0, Math.PI * 2);
+        ovCtx.fill();
+      }
       ovCtx.restore();
     }
 
@@ -383,6 +419,44 @@ function drawCam(now, dt) {
     }
     ovCtx.shadowBlur = 0;
   });
+
+  // 🫶 neon heart between the hands + "ENES"
+  if (heartInfo) {
+    const [tx, ty] = P(heartInfo.top);
+    const [bx, by] = P(heartInfo.bottom);
+    const size = Math.max(20, Math.hypot(tx - bx, ty - by));
+    const beat = 1 + 0.08 * Math.pow(Math.max(0, Math.sin(now / 1000 * 7)), 12);
+    const cx = (tx + bx) / 2;
+    const cy = (ty + by) / 2;
+    ovCtx.save();
+    ovCtx.translate(cx, cy);
+    ovCtx.scale(beat, beat);
+    ovCtx.globalCompositeOperation = 'lighter';
+    ovCtx.shadowColor = '#ff2d7a';
+    ovCtx.shadowBlur = r * 6;
+    ovCtx.strokeStyle = 'rgba(255, 70, 140, 0.95)';
+    ovCtx.fillStyle = 'rgba(255, 40, 120, 0.18)';
+    ovCtx.lineWidth = r * 1.1;
+    heartPath(ovCtx, size * 0.75);
+    ovCtx.fill();
+    ovCtx.stroke();
+    ovCtx.font = `900 ${Math.round(size * 0.55)}px "Segoe UI", Arial, sans-serif`;
+    ovCtx.textAlign = 'center';
+    ovCtx.textBaseline = 'bottom';
+    ovCtx.shadowColor = '#ff4fd8';
+    ovCtx.shadowBlur = r * 8;
+    ovCtx.fillStyle = 'rgba(255, 220, 245, 0.95)';
+    ovCtx.fillText('ENES', 0, -size * 0.75);
+    ovCtx.restore();
+  }
+}
+
+function heartPath(ctx, s) {
+  ctx.beginPath();
+  ctx.moveTo(0, s * 0.55);
+  ctx.bezierCurveTo(-s * 1.1, -s * 0.1, -s * 0.6, -s * 0.95, 0, -s * 0.45);
+  ctx.bezierCurveTo(s * 0.6, -s * 0.95, s * 1.1, -s * 0.1, 0, s * 0.55);
+  ctx.closePath();
 }
 
 // ---------- Main loop ----------
@@ -408,7 +482,8 @@ function loop(now) {
   approach('hue', 2.0, dt);
   approach('parallax', 2.0, dt);
   approach('sparks', 2.0, dt);
-  approach('laser', 4.0, dt);
+  approach('orb', 4.0, dt);
+  approach('heart', 1.1, dt);
   approach('disco', 2.5, dt);
   approach('aimX', 8.0, dt);
   approach('aimY', 8.0, dt);

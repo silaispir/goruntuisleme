@@ -492,6 +492,142 @@ export function createCathedral(container) {
     flash = 1;
   }
 
+  // ---------- Effect: light orb with a spiral sparkle trail (pointing finger) ----------
+  const glowTex = radialTexture();
+  const orb = new THREE.Group();
+  const orbCore = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: glowTex, color: 0xffffff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
+  }));
+  orbCore.scale.setScalar(1.2);
+  const orbHalo = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: glowTex, color: 0xff40c0, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
+  }));
+  orbHalo.scale.setScalar(5);
+  const orbLight = new THREE.PointLight(0xff40c0, 0, 16, 1.4);
+  orb.add(orbCore, orbHalo, orbLight);
+  orb.visible = false;
+  scene.add(orb);
+  const orbPos = new THREE.Vector3(0, 5, -6);
+
+  const N_TRAIL = 700;
+  const trailStart = new Float32Array(N_TRAIL * 3);
+  const trailVel = new Float32Array(N_TRAIL * 3);
+  const trailBirth = new Float32Array(N_TRAIL).fill(-99);
+  const trailGeo = new THREE.BufferGeometry();
+  trailGeo.setAttribute('position', new THREE.BufferAttribute(trailStart, 3));
+  trailGeo.setAttribute('aVel', new THREE.BufferAttribute(trailVel, 3));
+  trailGeo.setAttribute('aBirth', new THREE.BufferAttribute(trailBirth, 1));
+  const trailMat = new THREE.ShaderMaterial({
+    uniforms: { uTime: { value: 0 }, uColor: { value: new THREE.Color() }, uSize: { value: 1 } },
+    vertexShader: /* glsl */ `
+      attribute vec3 aVel;
+      attribute float aBirth;
+      uniform float uTime, uSize;
+      varying float vLife;
+      void main() {
+        float age = uTime - aBirth;
+        vLife = clamp(1.0 - age / 1.8, 0.0, 1.0);
+        vec3 p = position + aVel * age + vec3(0.0, 0.35 * age * age, 0.0);
+        vec4 mv = modelViewMatrix * vec4(p, 1.0);
+        gl_Position = projectionMatrix * mv;
+        gl_PointSize = uSize * (0.4 + vLife) * (110.0 / -mv.z);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uColor;
+      varying float vLife;
+      void main() {
+        float d = length(gl_PointCoord - 0.5);
+        float a = smoothstep(0.5, 0.0, d);
+        vec3 c = mix(uColor, vec3(1.0), vLife * vLife * 0.6);
+        gl_FragColor = vec4(c * 1.6, a * a * vLife);
+      }
+    `,
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const trail = new THREE.Points(trailGeo, trailMat);
+  trail.frustumCulled = false;
+  scene.add(trail);
+  let trailIdx = 0;
+
+  // ---------- Effect: particles that assemble "ENES" inside a heart (heart gesture) ----------
+  const textPts = sampleText('ENES', 2800, rand);
+  const heartPts = [];
+  for (let i = 0; i < 550; i++) {
+    const a = (i / 550) * Math.PI * 2;
+    const x = 16 * Math.sin(a) ** 3;
+    const y = 13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a);
+    heartPts.push([x * 0.36 + (rand() - 0.5) * 0.12, y * 0.36 + (rand() - 0.5) * 0.12]);
+  }
+  const allPts = [...textPts.map((p) => [...p, 0]), ...heartPts.map((p) => [...p, 1])];
+  const N_LOVE = allPts.length;
+  const loveTarget = new Float32Array(N_LOVE * 3);
+  const loveStart = new Float32Array(N_LOVE * 3);
+  const loveSeed = new Float32Array(N_LOVE);
+  const loveKind = new Float32Array(N_LOVE);
+  allPts.forEach(([x, y, kind], i) => {
+    loveTarget.set([x, y + (kind ? 0 : 0.9), (rand() - 0.5) * 0.2], i * 3);
+    loveStart.set([(rand() * 2 - 1) * 9, rand() * 20 - 8, (rand() * 2 - 1) * 16], i * 3);
+    loveSeed[i] = rand();
+    loveKind[i] = kind;
+  });
+  const loveGeo = new THREE.BufferGeometry();
+  loveGeo.setAttribute('position', new THREE.BufferAttribute(loveTarget, 3));
+  loveGeo.setAttribute('aStart', new THREE.BufferAttribute(loveStart, 3));
+  loveGeo.setAttribute('aSeed', new THREE.BufferAttribute(loveSeed, 1));
+  loveGeo.setAttribute('aKind', new THREE.BufferAttribute(loveKind, 1));
+  const loveMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uMix: { value: 0 }, uTime: { value: 0 }, uSize: { value: 1 }, uOpacity: { value: 0 },
+      uText: { value: new THREE.Color(1.0, 0.45, 0.85) }, uHeart: { value: new THREE.Color(1.0, 0.1, 0.35) },
+    },
+    vertexShader: /* glsl */ `
+      attribute vec3 aStart;
+      attribute float aSeed, aKind;
+      uniform float uMix, uTime, uSize;
+      varying float vM, vKind, vTw;
+      void main() {
+        float d = aSeed * 0.45;
+        float m = smoothstep(d, d + 0.55, uMix);
+        vec3 drift = vec3(sin(uTime * 0.6 + aSeed * 30.0), cos(uTime * 0.5 + aSeed * 21.0), sin(uTime * 0.4 + aSeed * 11.0)) * 0.8;
+        vec3 p = mix(aStart + drift, position, m);
+        // heartbeat: two quick pulses per second
+        float beat = pow(max(0.0, sin(uTime * 7.0)), 12.0) + 0.6 * pow(max(0.0, sin(uTime * 7.0 - 0.9)), 12.0);
+        p *= 1.0 + 0.07 * beat * m;
+        p += 0.04 * m * vec3(sin(uTime * 6.0 + aSeed * 90.0), cos(uTime * 5.0 + aSeed * 70.0), 0.0);
+        vec4 mv = modelViewMatrix * vec4(p, 1.0);
+        gl_Position = projectionMatrix * mv;
+        vM = m;
+        vKind = aKind;
+        vTw = 0.6 + 0.4 * sin(uTime * 4.0 + aSeed * 50.0);
+        gl_PointSize = uSize * (0.35 + 0.45 * aSeed) * (90.0 / -mv.z) * (0.7 + 0.3 * m);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uText, uHeart;
+      uniform float uOpacity;
+      varying float vM, vKind, vTw;
+      void main() {
+        float d = length(gl_PointCoord - 0.5);
+        float a = smoothstep(0.5, 0.0, d);
+        vec3 c = mix(uText, uHeart, vKind) * (0.7 + 0.5 * vTw);
+        gl_FragColor = vec4(c, a * a * uOpacity * (0.25 + 0.35 * vM) * vTw);
+      }
+    `,
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const love = new THREE.Points(loveGeo, loveMat);
+  love.position.set(0, 6.0, -6);
+  love.frustumCulled = false;
+  scene.add(love);
+  const loveLight = new THREE.PointLight(0xff3080, 0, 30, 1.2);
+  loveLight.position.set(0, 6, -4);
+  scene.add(loveLight);
+
   const discoCol = new THREE.Color();
   let lastT = 0;
 
@@ -499,13 +635,14 @@ export function createCathedral(container) {
     const dt = Math.min(0.05, Math.max(0, t - lastT));
     lastT = t;
     const disco = s.disco || 0;
-    const laser = s.laser || 0;
+    const orbLvl = s.orb || 0;
+    const heart = s.heart || 0;
     const sparkLvl = s.sparks || 0;
     const burst = s.burst || 0;
     const { warm, neon, glass, parallax } = s;
-    // disco cycles the colour wheel; laser / disco also darken the room
+    // disco cycles the colour wheel; orb / disco / heart also darken the room
     const hue = THREE.MathUtils.lerp(s.hue, (t * 0.18) % 1, disco);
-    const mood = Math.max(s.mood, disco, laser * 0.8);
+    const mood = Math.max(s.mood, disco, orbLvl * 0.7, heart * 0.8);
     const calm = 1 - mood;
     flash = Math.max(0, flash - dt * 2.2);
 
@@ -581,8 +718,54 @@ export function createCathedral(container) {
       sparkMat.uniforms.uColorA.value.copy(neonCol);
     }
 
-    // --- lasers ---
-    const laserLvl = Math.max(laser, disco);
+    // --- light orb + spiral trail ---
+    orb.visible = orbLvl > 0.02;
+    orbPos.set(
+      s.aimX * 7.5,
+      5.5 + s.aimY * 4.5 + Math.sin(t * 2.1) * 0.25,
+      -5 + Math.sin(t * 0.7) * 1.5,
+    );
+    orb.position.copy(orbPos);
+    orbCore.material.opacity = orbLvl;
+    orbCore.scale.setScalar(1.0 + 0.15 * Math.sin(t * 9));
+    orbHalo.material.color.copy(neonCol);
+    orbHalo.material.opacity = orbLvl * 0.8;
+    orbHalo.scale.setScalar(4.5 + Math.sin(t * 3) * 0.6);
+    orbLight.color.copy(neonCol);
+    orbLight.intensity = orbLvl * 45;
+    if (orbLvl > 0.3) {
+      const emit = 9;
+      for (let e = 0; e < emit; e++) {
+        const i = trailIdx++ % N_TRAIL;
+        const a = t * 9 + (e / emit) * Math.PI * 2;
+        const rr = 0.55 + rand() * 0.15;
+        trailStart[i * 3] = orbPos.x + Math.cos(a) * rr;
+        trailStart[i * 3 + 1] = orbPos.y + Math.sin(a) * rr;
+        trailStart[i * 3 + 2] = orbPos.z + (rand() - 0.5) * 0.3;
+        trailVel[i * 3] = (rand() - 0.5) * 0.6;
+        trailVel[i * 3 + 1] = (rand() - 0.5) * 0.6;
+        trailVel[i * 3 + 2] = (rand() - 0.5) * 0.6 + 0.4;
+        trailBirth[i] = t;
+      }
+      trailGeo.attributes.position.needsUpdate = true;
+      trailGeo.attributes.aVel.needsUpdate = true;
+      trailGeo.attributes.aBirth.needsUpdate = true;
+    }
+    trailMat.uniforms.uTime.value = t;
+    trailMat.uniforms.uColor.value.copy(neonCol);
+    trailMat.uniforms.uSize.value = renderer.getPixelRatio();
+
+    // --- ENES heart ---
+    love.visible = heart > 0.01;
+    loveMat.uniforms.uMix.value = heart;
+    loveMat.uniforms.uTime.value = t;
+    loveMat.uniforms.uOpacity.value = Math.min(1, heart * 4);
+    loveMat.uniforms.uSize.value = renderer.getPixelRatio();
+    const beat = Math.pow(Math.max(0, Math.sin(t * 7)), 12);
+    loveLight.intensity = heart * (10 + beat * 10);
+
+    // --- lasers (disco only) ---
+    const laserLvl = disco;
     for (let i = 0; i < N_LASERS; i++) {
       const L = lasers[i];
       L.g.visible = laserLvl > 0.01;
@@ -627,12 +810,56 @@ export function createCathedral(container) {
 
     const strobeExp = disco > 0.3 && Math.sin(t * 9) > 0.85 ? 0.6 * disco : 0;
     renderer.toneMappingExposure = 0.85 + warm * 0.2 * calm + flash * 0.5 + strobeExp;
-    bloom.strength = 0.55 + neon * 0.35 + glass * 0.1 + flash * 0.8 + laserLvl * 0.25;
+    bloom.strength = 0.55 + neon * 0.35 + glass * 0.1 + flash * 0.8 + laserLvl * 0.25 + orbLvl * 0.2 - heart * 0.15;
 
     composer.render();
   }
 
   return { update, shock };
+}
+
+function radialTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d');
+  const grd = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  grd.addColorStop(0, 'rgba(255,255,255,1)');
+  grd.addColorStop(0.2, 'rgba(255,255,255,0.8)');
+  grd.addColorStop(0.5, 'rgba(255,255,255,0.2)');
+  grd.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grd;
+  g.fillRect(0, 0, 128, 128);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+// Sample points inside the glyphs of `text` (world units, centered at 0,0)
+function sampleText(text, count, rand) {
+  const W = 1024, H = 300;
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const g = c.getContext('2d');
+  g.fillStyle = '#fff';
+  g.font = '900 220px "Segoe UI", "Arial Black", Arial, sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillText(text, W / 2, H / 2 + 8);
+  const data = g.getImageData(0, 0, W, H).data;
+  const pts = [];
+  for (let y = 0; y < H; y += 2) {
+    for (let x = 0; x < W; x += 2) {
+      if (data[(y * W + x) * 4 + 3] > 128) pts.push([x, y]);
+    }
+  }
+  const worldW = 9.5;
+  const out = [];
+  for (let i = 0; i < count && pts.length; i++) {
+    const [x, y] = pts[Math.floor(rand() * pts.length)];
+    out.push([((x - W / 2) / W) * worldW, (-(y - H / 2) / W) * worldW]);
+  }
+  return out;
 }
 
 function mulberry32(a) {
