@@ -392,9 +392,122 @@ export function createCathedral(container) {
   const neonCol = new THREE.Color();
   const mosaics = [clereMat, altarWinMat, carpetGlowMat];
 
+  // ---------- Effect: floating sparks / fireflies (V sign, hand wave burst) ----------
+  const N_SPARKS = 1800;
+  const sparkPos = new Float32Array(N_SPARKS * 3);
+  const sparkSeed = new Float32Array(N_SPARKS);
+  for (let i = 0; i < N_SPARKS; i++) {
+    sparkPos[i * 3] = (rand() * 2 - 1) * (AISLE - 0.8);
+    sparkPos[i * 3 + 1] = rand() * 22;
+    sparkPos[i * 3 + 2] = 6 - rand() * 46;
+    sparkSeed[i] = rand();
+  }
+  const sparkGeo = new THREE.BufferGeometry();
+  sparkGeo.setAttribute('position', new THREE.BufferAttribute(sparkPos, 3));
+  sparkGeo.setAttribute('aSeed', new THREE.BufferAttribute(sparkSeed, 1));
+  const sparkMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uColorA: { value: new THREE.Color() },
+      uColorB: { value: new THREE.Color(1.0, 0.75, 0.4) },
+      uOpacity: { value: 0 },
+      uSize: { value: 1 },
+      uTime: { value: 0 },
+    },
+    vertexShader: /* glsl */ `
+      attribute float aSeed;
+      uniform float uSize, uTime;
+      varying float vTw, vSeed;
+      void main() {
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        gl_Position = projectionMatrix * mv;
+        vTw = 0.5 + 0.5 * sin(uTime * 3.0 + aSeed * 40.0);
+        vSeed = aSeed;
+        gl_PointSize = uSize * (0.5 + aSeed) * (140.0 / -mv.z);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uColorA, uColorB;
+      uniform float uOpacity;
+      varying float vTw, vSeed;
+      void main() {
+        float d = length(gl_PointCoord - 0.5);
+        float a = smoothstep(0.5, 0.0, d);
+        a *= a;
+        vec3 c = mix(uColorA, uColorB, step(0.6, vSeed));
+        gl_FragColor = vec4(c * (1.2 + vTw), a * uOpacity * (0.35 + 0.65 * vTw));
+      }
+    `,
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const sparks = new THREE.Points(sparkGeo, sparkMat);
+  sparks.frustumCulled = false;
+  scene.add(sparks);
+
+  // ---------- Effect: laser beams (pointing finger, disco) ----------
+  const N_LASERS = 10;
+  const laserOrigin = new THREE.Vector3(0, 13.5, END + 1.5);
+  const coreGeo = new THREE.CylinderGeometry(0.035, 0.035, 1, 6, 1, true);
+  coreGeo.translate(0, 0.5, 0);
+  const haloGeo = new THREE.CylinderGeometry(0.22, 0.22, 1, 8, 1, true);
+  haloGeo.translate(0, 0.5, 0);
+  const lasers = [];
+  for (let i = 0; i < N_LASERS; i++) {
+    const coreMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
+    });
+    const haloMat = coreMat.clone();
+    const g = new THREE.Group();
+    g.add(new THREE.Mesh(coreGeo, coreMat), new THREE.Mesh(haloGeo, haloMat));
+    g.position.copy(laserOrigin);
+    g.visible = false;
+    scene.add(g);
+    lasers.push({ g, coreMat, haloMat });
+  }
+  const laserTarget = new THREE.Vector3();
+  const laserDir = new THREE.Vector3();
+  const UP = new THREE.Vector3(0, 1, 0);
+
+  // ---------- Effect: shockwave rings on the floor (fist) ----------
+  const shockGeo = new THREE.RingGeometry(0.92, 1, 96);
+  shockGeo.rotateX(-Math.PI / 2);
+  const shocks = [];
+  for (let i = 0; i < 3; i++) {
+    const mat = new THREE.MeshBasicMaterial({
+      color: 0xffffff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false,
+      side: THREE.DoubleSide, fog: false,
+    });
+    const m = new THREE.Mesh(shockGeo, mat);
+    m.position.set(0, 0.06, -14);
+    m.visible = false;
+    scene.add(m);
+    shocks.push({ m, mat, age: 99 });
+  }
+  let flash = 0;
+  let shockIdx = 0;
+  function shock() {
+    const s = shocks[shockIdx++ % shocks.length];
+    s.age = 0;
+    flash = 1;
+  }
+
+  const discoCol = new THREE.Color();
+  let lastT = 0;
+
   function update(s, t) {
-    const { warm, mood, neon, glass, hue, parallax } = s;
+    const dt = Math.min(0.05, Math.max(0, t - lastT));
+    lastT = t;
+    const disco = s.disco || 0;
+    const laser = s.laser || 0;
+    const sparkLvl = s.sparks || 0;
+    const burst = s.burst || 0;
+    const { warm, neon, glass, parallax } = s;
+    // disco cycles the colour wheel; laser / disco also darken the room
+    const hue = THREE.MathUtils.lerp(s.hue, (t * 0.18) % 1, disco);
+    const mood = Math.max(s.mood, disco, laser * 0.8);
     const calm = 1 - mood;
+    flash = Math.max(0, flash - dt * 2.2);
 
     // camera drift + slight parallax from hand position
     camera.position.set(
@@ -449,13 +562,77 @@ export function createCathedral(container) {
     glassLight.color.setHSL(hue - 0.08, 0.8, 0.6);
     glassLight.intensity = glass * 45 + warmI * 8;
 
-    renderer.toneMappingExposure = 0.85 + warm * 0.2 * calm;
-    bloom.strength = 0.55 + neon * 0.35 + glass * 0.1;
+    // --- sparks ---
+    const sparkOpacity = Math.min(1, sparkLvl * 0.9 + burst * 0.9);
+    sparks.visible = sparkOpacity > 0.01;
+    if (sparks.visible) {
+      const speed = 0.5 + sparkLvl * 2.0 + burst * 9;
+      for (let i = 0; i < N_SPARKS; i++) {
+        const sd = sparkSeed[i];
+        sparkPos[i * 3] += Math.sin(t * 0.7 + sd * 50) * dt * (0.4 + burst * 3) * (sd - 0.5) * 2;
+        let y = sparkPos[i * 3 + 1] + speed * dt * (0.4 + sd);
+        if (y > 22) y -= 22;
+        sparkPos[i * 3 + 1] = y;
+      }
+      sparkGeo.attributes.position.needsUpdate = true;
+      sparkMat.uniforms.uTime.value = t;
+      sparkMat.uniforms.uOpacity.value = sparkOpacity;
+      sparkMat.uniforms.uSize.value = (1 + burst * 1.2) * renderer.getPixelRatio();
+      sparkMat.uniforms.uColorA.value.copy(neonCol);
+    }
+
+    // --- lasers ---
+    const laserLvl = Math.max(laser, disco);
+    for (let i = 0; i < N_LASERS; i++) {
+      const L = lasers[i];
+      L.g.visible = laserLvl > 0.01;
+      if (!L.g.visible) continue;
+      const k = i - (N_LASERS - 1) / 2;
+      laserTarget.set(
+        s.aimX * 14 + k * (1.4 + disco * 2.5) + disco * Math.sin(t * 1.9 + i * 0.8) * 7,
+        2 + s.aimY * 9 + disco * Math.cos(t * 1.4 + i * 1.3) * 5,
+        8,
+      );
+      laserDir.subVectors(laserTarget, laserOrigin);
+      const len = laserDir.length();
+      L.g.quaternion.setFromUnitVectors(UP, laserDir.normalize());
+      L.g.scale.set(1, len, 1);
+      if (disco > 0.5 && i % 2) discoCol.setHSL((hue + 0.5) % 1, 1, 0.6);
+      else discoCol.setHSL(hue, 1, 0.6);
+      const strobe = disco > 0.3 ? (Math.sin(t * 14 + i) > -0.2 ? 1 : 0.15) : 1;
+      L.coreMat.color.copy(discoCol).multiplyScalar(3);
+      L.coreMat.opacity = laserLvl * strobe;
+      L.haloMat.color.copy(discoCol);
+      L.haloMat.opacity = laserLvl * 0.18 * strobe;
+    }
+
+    // --- shockwaves ---
+    for (const sh of shocks) {
+      sh.age += dt;
+      const life = 1.6;
+      sh.m.visible = sh.age < life;
+      if (!sh.m.visible) continue;
+      const p = sh.age / life;
+      const r = 1 + p * 32;
+      sh.m.scale.set(r, 1, r);
+      sh.mat.color.copy(neonCol).multiplyScalar(3);
+      sh.mat.opacity = (1 - p) * (1 - p);
+    }
+    neonEdgeMat.color.multiplyScalar(1 + flash * 1.5);
+    hemi.intensity += flash * 0.6;
+    if (flash > 0) {
+      camera.position.x += (Math.random() - 0.5) * flash * 0.25;
+      camera.position.y += (Math.random() - 0.5) * flash * 0.25;
+    }
+
+    const strobeExp = disco > 0.3 && Math.sin(t * 9) > 0.85 ? 0.6 * disco : 0;
+    renderer.toneMappingExposure = 0.85 + warm * 0.2 * calm + flash * 0.5 + strobeExp;
+    bloom.strength = 0.55 + neon * 0.35 + glass * 0.1 + flash * 0.8 + laserLvl * 0.25;
 
     composer.render();
   }
 
-  return { update };
+  return { update, shock };
 }
 
 function mulberry32(a) {

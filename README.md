@@ -11,8 +11,13 @@ Web kamerasından el takibi (MediaPipe Hand Landmarker) yapıp, el hareketleriyl
 | **Tek açık el** | Sahne mora döner, neon sütunlar yükselir (el ne kadar yukarıdaysa o kadar yüksek) |
 | **İki açık el** | Tüm sütunlar tam yükselir, vitray ve halıdaki mozaik ışıklar yanar |
 | İki elin arasını açıp kapamak | Renk pembe ↔ mor/mavi arasında kayar |
+| **✌️ V işareti** | Katedralde yükselen kıvılcım / ateş böceği parçacıkları |
+| **☝️ İşaret parmağı** | Sunaktan çıkan lazer ışınları parmağının yönünü takip eder |
+| **✊ Yumruk** | Yerde yayılan şok dalgası, flaş ve kamera sarsıntısı |
+| **🤘 Rock işareti** | Disko modu: dönen lazerler, renk döngüsü, strobe |
+| **👋 Hızlı el sallama** | Kıvılcım patlaması |
 
-Üst panel: ayna görüntüsü, nane yeşili filtre, el noktaları (pembe) ve parmak çizgileri.
+Üst panel: ayna görüntüsü, nane yeşili filtre, el noktaları (pembe), parmak çizgileri, parmak ucu neon izleri, kıvılcımlar ve yumruk halkası.
 Alt panel: prosedürel olarak üretilen katedral + bloom efekti.
 
 ## Çalıştırma
