@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Görüntü İşleme — El Hareketleriyle Katedral</title>
+  <link rel="stylesheet" href="style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <main id="app">
+    <section id="cam" class="panel">
+      <video id="video" playsinline muted autoplay></video>
+      <canvas id="camCanvas"></canvas>
+      <canvas id="overlay"></canvas>
+      <div id="gesture" class="tag">—</div>
+    </section>
+    <section id="scene" class="panel"></section>
+  </main>
+
+  <div id="intro">
+    <div class="card">
+      <h1>Görüntü İşleme</h1>
+      <p>Ellerinle katedralin ışıklarını yönet.</p>
+      <ul>
+        <li><b>L işareti</b> (başparmak + işaret) → sıcak ışıklar</li>
+        <li><b>Tek açık el</b> → neon sütunlar yükselir</li>
+        <li><b>İki açık el</b> → vitray ve mozaik ışıklar<br><small>Ellerin arasını aç/kapa → renk değişir</small></li>
+      </ul>
+      <div class="buttons">
+        <button id="startBtn">Kamerayı Başlat</button>
+        <button id="demoBtn" class="ghost">Demo (kamerasız)</button>
+      </div>
+      <p id="status" class="status"></p>
+    </div>
+  </div>
+
+  <script type="module" src="main.js"></script>
+</body>
+</html>
