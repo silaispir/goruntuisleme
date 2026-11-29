@@ -367,6 +367,25 @@ export function createCathedral(container) {
     };
   });
 
+  // ---------- Hand-controlled colour columns (right hand -> right row, left hand -> left row) ----------
+  const fillGeo = new THREE.CylinderGeometry(0.46, 0.46, 1, 20, 1, false);
+  fillGeo.translate(0, 0.5, 0);
+  const fillMats = {
+    L: new THREE.MeshBasicMaterial({ color: 0xff30c0, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }),
+    R: new THREE.MeshBasicMaterial({ color: 0xff30c0, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }),
+  };
+  const fills = columns.map((c) => {
+    const side = c.x > 0 ? 'R' : 'L';
+    const m = new THREE.Mesh(fillGeo, fillMats[side]);
+    m.position.set(c.x, 0, c.z);
+    m.visible = false;
+    scene.add(m);
+    return { mesh: m, side };
+  });
+  const fillLvl = { L: 0, R: 0 };
+  let blinkPhase = 0;
+  const fillCol = new THREE.Color();
+
   // ---------- Post-processing ----------
   const composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
@@ -685,19 +704,37 @@ export function createCathedral(container) {
       p.cap.position.y = H;
     }
 
+    // hand-controlled colour columns: height = hand height, colour = hand tilt
+    for (const side of ['L', 'R']) {
+      fillLvl[side] += ((s['col' + side] || 0) - fillLvl[side]) * 0.2;
+    }
+    for (const f of fills) {
+      const lvl = fillLvl[f.side];
+      f.mesh.visible = lvl > 0.01;
+      if (!f.mesh.visible) continue;
+      f.mesh.scale.y = Math.max(0.01, lvl * 10.2);
+      fillMats[f.side].color.setHSL(s['hue' + f.side] ?? 0.88, 1, 0.55).multiplyScalar(1.7);
+    }
+
+    // finger pinch opening -> stained glass flickers (faster the wider the pinch opens)
+    const blink = s.blink || 0;
+    blinkPhase += dt * (3 + blink * 14);
+    const flick = blink > 0.02 ? 0.5 + 0.5 * Math.sin(blinkPhase) : 0;
+    const bl = blink * flick;
+
     // stained glass / mosaics
     for (const m of mosaics) {
       m.uniforms.uTime.value = t;
       m.uniforms.uHue.value = hue;
-      m.uniforms.uColorful.value = Math.max(glass, mood * 0.6);
+      m.uniforms.uColorful.value = Math.max(glass, mood * 0.6, bl > 0.02 ? 1 : 0);
     }
-    clereMat.uniforms.uIntensity.value = 0.12 + warmI * 0.6 + glass * 1.1;
-    altarWinMat.uniforms.uIntensity.value = 0.2 + warmI * 0.7 + glass * 1.3 + neon * 0.2;
-    altarWinMat.uniforms.uRays.value = glass * 0.35;
-    carpetGlowMat.uniforms.uIntensity.value = glass * 0.55;
+    clereMat.uniforms.uIntensity.value = 0.12 + warmI * 0.6 + glass * 1.1 + bl * 1.8;
+    altarWinMat.uniforms.uIntensity.value = 0.2 + warmI * 0.7 + glass * 1.3 + neon * 0.2 + bl * 2.2;
+    altarWinMat.uniforms.uRays.value = glass * 0.35 + bl * 0.4;
+    carpetGlowMat.uniforms.uIntensity.value = glass * 0.55 + bl * 0.7;
     carpetMat.color.setRGB(0.6, 0.06, 0.09).lerp(new THREE.Color(0.35, 0.05, 0.4), glass);
     glassLight.color.setHSL(hue - 0.08, 0.8, 0.6);
-    glassLight.intensity = glass * 45 + warmI * 8;
+    glassLight.intensity = glass * 45 + warmI * 8 + bl * 60;
 
     // --- sparks ---
     const sparkOpacity = Math.min(1, sparkLvl * 0.9 + burst * 0.9);

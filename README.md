@@ -14,6 +14,8 @@ Web kamerasından el takibi (MediaPipe Hand Landmarker) yapıp, el hareketleriyl
 | **✌️ V işareti** | Katedralde yükselen kıvılcım / ateş böceği parçacıkları |
 | **☝️ İşaret parmağı** | Parmağını takip eden parlak ışık küresi; arkasında spiral kıvılcım kuyruğu bırakır |
 | **🫶 İki elle kalp** | Işık parçacıkları uçup kalbin içinde **ENES** yazısını oluşturur, kalp atışıyla atar |
+| **🖐️ Sağ / sol el** | Sağ el sağ kolon sırasını, sol el sol sırayı kontrol eder: el yukarı çıktıkça kolondaki renk yükselir, el yana yatınca renk değişir |
+| **🤏 Başparmak + işaret** | Parmakları dokundurup açtıkça vitraydaki ışıklar yanıp söner (açtıkça hızlanır) |
 | **✊ Yumruk** | Yerde yayılan şok dalgası, flaş ve kamera sarsıntısı |
 | **🤘 Rock işareti** | Disko modu: dönen lazerler, renk döngüsü, strobe |
 | **👋 Hızlı el sallama** | Kıvılcım patlaması |

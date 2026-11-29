@@ -20,6 +20,7 @@ const cathedral = createCathedral($('scene'));
 const state = {
   warm: 0.3, mood: 0, neon: 0, glass: 0, hue: 0.88, parallax: 0,
   sparks: 0, orb: 0, disco: 0, heart: 0, aimX: 0, aimY: 0, burst: 0,
+  colL: 0, colR: 0, hueL: 0.88, hueR: 0.88, blink: 0,
 };
 const target = { ...state };
 
@@ -135,6 +136,29 @@ function targetsFromHands(list, now) {
     target.aimY = 0;
   }
 
+  // Each hand drives its own column row: height of the hand = colour level,
+  // sideways tilt of the hand = colour. The camera is mirrored, so the hand with the
+  // smaller raw x is the user's right hand -> right row of columns.
+  target.colL = 0;
+  target.colR = 0;
+  target.blink = 0;
+  list.forEach((lm, i) => {
+    const k = kinds[i];
+    // thumb–index pinch opening -> glass flicker (other three fingers curled)
+    const f = fingers(lm);
+    const palm = dist(lm[0], lm[9]) || 1e-3;
+    if (!f.middle && !f.ring && !f.pinky) {
+      const open = dist(lm[4], lm[8]) / palm;
+      target.blink = Math.max(target.blink, clamp((open - 0.15) / 0.6, 0, 1));
+    }
+    if (heartInfo || !(k === 'open' || k === 'other')) return;
+    const side = lm[0].x < 0.5 ? 'R' : 'L';
+    const level = clamp((0.95 - lm[0].y) / 0.65, 0.05, 1);
+    const angle = Math.atan2(lm[9].x - lm[0].x, lm[0].y - lm[9].y); // 0 = upright
+    target['col' + side] = Math.max(target['col' + side], level);
+    target['hue' + side] = 0.88 + clamp(angle / (Math.PI / 2), -1, 1) * 0.35;
+  });
+
   // ✊ fist -> shockwave
   fistFrames = has('fist') ? fistFrames + 1 : 0;
   if (fistFrames === 4 && now - lastShock > 700) {
@@ -197,7 +221,16 @@ let demoShockCycle = -1;
 function demoTargets(t) {
   const c = t % DEMO_LEN;
   const cycle = Math.floor(t / DEMO_LEN);
-  Object.assign(target, { sparks: 0, orb: 0, disco: 0, heart: 0, aimX: 0, aimY: 0 });
+  Object.assign(target, { sparks: 0, orb: 0, disco: 0, heart: 0, aimX: 0, aimY: 0, colL: 0, colR: 0, blink: 0 });
+  if (c >= 35) {
+    // demo of the column hands + pinch flicker
+    const u = (c - 35) / 3;
+    target.colR = 0.2 + 0.8 * (0.5 + 0.5 * Math.sin(u * 6));
+    target.colL = 0.2 + 0.8 * (0.5 + 0.5 * Math.sin(u * 6 + 2));
+    target.hueR = 0.88 + Math.sin(u * 5) * 0.35;
+    target.hueL = 0.88 - Math.sin(u * 5) * 0.35;
+    target.blink = u > 0.5 ? 0.8 : 0;
+  }
   if (c < 4) {
     Object.assign(target, { warm: 1, mood: 0, neon: 0, glass: 0, hue: 0.88 });
     gestureTag.textContent = 'Demo · L → ışıklar';
@@ -233,7 +266,7 @@ function demoTargets(t) {
     gestureTag.textContent = 'Demo · 🫶 → ENES';
   } else {
     Object.assign(target, { neon: 0, glass: 0, hue: 0.88 });
-    gestureTag.textContent = 'Demo · eller indi';
+    gestureTag.textContent = c < 36.5 ? 'Demo · eller → sütun rengi' : 'Demo · parmak aç-kapa → vitray yanıp söner';
   }
   target.parallax = Math.sin(t * 0.4) * 0.15;
 }
@@ -487,6 +520,11 @@ function loop(now) {
   approach('disco', 2.5, dt);
   approach('aimX', 8.0, dt);
   approach('aimY', 8.0, dt);
+  approach('colL', 6.0, dt);
+  approach('colR', 6.0, dt);
+  approach('hueL', 6.0, dt);
+  approach('hueR', 6.0, dt);
+  approach('blink', 8.0, dt);
   state.burst *= Math.exp(-2.5 * dt);
 
   drawCam(now, dt);
